@@ -1098,7 +1098,24 @@ async def bookshelf_get_current_chapter(item_id: str, current_time=0):
         return {}, [], False, False  # Default empty values that are unpacked correctly
 
 
-async def bookshelf_audio_obj(item_id: str, episode_index: int = 0):
+def select_audio_file(audiofiles, current_time):
+    """Select the file and offset for an absolute playback position."""
+    if not audiofiles:
+        return None, 0.0
+
+    elapsed = max(0.0, float(current_time or 0))
+    track_start = 0.0
+
+    for audiofile in audiofiles:
+        duration = float(audiofile.get("duration", 0) or 0)
+        if elapsed < track_start + duration or duration <= 0:
+            return audiofile, track_start
+        track_start += duration
+
+    return audiofiles[-1], track_start - float(audiofiles[-1].get("duration", 0) or 0)
+
+
+async def bookshelf_audio_obj(item_id: str, episode_index: int = 0, position_time=None):
     """
     Enhanced audio object function with proper podcast episode support
 
@@ -1232,9 +1249,15 @@ async def bookshelf_audio_obj(item_id: str, episode_index: int = 0):
             logger.warning(f"No audio files found for item {item_id}")
             return None
 
-        # Use the first audio file for books
-        selected_file = audiofiles[0]
+        selected_file, track_start = select_audio_file(
+            audiofiles,
+            position_time if position_time is not None else currentTime
+        )
         ino = selected_file.get('ino', '')
+        logger.info(
+            f"Selected audio track {audiofiles.index(selected_file) + 1}/{len(audiofiles)} "
+            f"at absolute position {currentTime}s (track start {track_start}s)"
+        )
 
     if not ino:
         logger.error(f"No valid audio file identifier found for {mediaType} {item_id}")
@@ -1248,8 +1271,8 @@ async def bookshelf_audio_obj(item_id: str, episode_index: int = 0):
     if mediaType == "podcast":
         return onlineURL, currentTime, session_id, bookTitle, bookDuration, episode_id, episode_info
     else:
-        # Books returns 6-tuple structure without episode_info
-        return onlineURL, currentTime, session_id, bookTitle, bookDuration, episode_id
+        # Books include the track offset so FFmpeg seeks within the selected file.
+        return onlineURL, currentTime, session_id, bookTitle, bookDuration, episode_id, track_start
 
 
 async def bookshelf_session_update(session_id: str, item_id: str, current_time: float, next_time=None,

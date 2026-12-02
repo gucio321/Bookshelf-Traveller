@@ -162,29 +162,36 @@ class AudioPlayBack(Extension):
                     logger.warning(f"Failed to reset server progress for restart: {e}")
 
             # Get fresh audio object and session
-            result = await c.bookshelf_audio_obj(item_id, episode_index)
+            position_time = 0.0 if force_restart else start_time
+            result = await c.bookshelf_audio_obj(item_id, episode_index, position_time=position_time)
             if not result:
                 raise Exception("Failed to get audio object")
 
-            if len(result) == 7:  # Podcast with episode info
+            if len(result) == 8:  # Book with a selected audio-file track offset
+                audio_obj, server_current_time, session_id, book_title, book_duration, episode_id, track_start = result
+                self.episodeInfo = None
+                self.episodeId = None
+            elif len(result) == 7:  # Podcast with episode info
                 audio_obj, server_current_time, session_id, book_title, book_duration, episode_id, episode_info = result
                 self.episodeInfo = episode_info
                 self.episodeId = episode_id
+                track_start = 0.0
             else:
                 # Book
                 audio_obj, server_current_time, session_id, book_title, book_duration, episode_id = result
                 self.episodeInfo = None
                 self.episodeId = None
+                track_start = 0.0
 
             # Determine actual start time
             if force_restart:
                 actual_start_time = 0.0
                 logger.info("Force restart enabled - starting from beginning")
             elif start_time is not None:
-                actual_start_time = start_time
+                actual_start_time = max(0.0, start_time - track_start)
                 logger.info(f"Using provided start time: {actual_start_time}")
             else:
-                actual_start_time = server_current_time
+                actual_start_time = max(0.0, server_current_time - track_start)
 
                 # Log meaningful information about the resume position
                 if server_current_time > 0:
